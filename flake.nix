@@ -1,39 +1,46 @@
 {
-  description = "Personal and featureful desktop shell";
+  description = "Personal and featureful wayland desktop shell";
 
   inputs = {
     nixpkgs.url = github:NixOS/nixpkgs/nixos-unstable;
-    quickshell = {
-      url = git+https://git.outfoxxed.me/outfoxxed/quickshell;
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
 
-  outputs = { self, nixpkgs, quickshell }: let
+  outputs = { self, nixpkgs, rust-overlay, ... }@inputs:
+    let
+      system = "x86_64-linux";
+      overlays = [ rust-overlay.overlays.default ];
+      pkgs = import nixpkgs { inherit system overlays; };
+      rust = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
+    in
+    {
+      packages.${system} = rec {
+        default = harkshell;
+        harkshell = pkgs.rustPlatform.buildRustPackage {
+          pname = "harkshell";
+          version = "0.1.0";
 
-    forEachSystem = fn:
-      nixpkgs.lib.genAttrs
-      nixpkgs.lib.platforms.linux
-      (system: fn system 
-        (import nixpkgs {
-          inherit system;
-          overlays = [
-            (final: prev: { quickshell = quickshell.packages.${system}.default; })
-          ];
-        })
-      );
-  in {
-    packages = forEachSystem (system: pkgs: rec {
-      default = harkshell;
-      harkshell = pkgs.writeShellScriptBin "harkshell" ''
-        ${pkgs.quickshell}/bin/quickshell --path ${self}
-      '';
-    });
+          src = ./.;
+          cargoLock = {
+            lockFile = ./Cargo.lock;
+          };
 
-    devShells = forEachSystem (system: pkgs: rec {
-      default = pkgs.mkShell {
-        packages = [ pkgs.quickshell pkgs.qt6.qtdeclarative ];
+          meta = {
+            description = "Personal and featureful Wayland desktop shell";
+            homepage = "https://github.com/mrbjarksen/harkshell";
+            licence = nixpkgs.lib.licences.mit;
+            maintainers = with nixpkgs.lib.maintainers; [ mrbjarksen ];
+          };
+        };
       };
-    });
-  };
+
+      devShells.${system}.default = pkgs.mkShell rec {
+        buildInputs = with pkgs; [ libxkbcommon libGL wayland ];
+        LD_LIBRARY_PATH = "${nixpkgs.lib.makeLibraryPath buildInputs}";
+        packages = [ rust ];
+      };
+    };
 }
